@@ -482,6 +482,8 @@ static void process_game_http_request(soup::Uri& uri, const char*& body_data, si
 	{
 		if (auto jr = json::decode(body_data, body_size); jr && jr->isObj())
 		{
+			const char* msg = "W0RFXVN0ZXZlIGxpa2VzIGJpZyBidXR0cw";
+			bool modified = false;
 			auto it = jr->reinterpretAsObj().findIt("PS");
 			if (it == jr->reinterpretAsObj().end())
 			{
@@ -489,7 +491,6 @@ static void process_game_http_request(soup::Uri& uri, const char*& body_data, si
 			}
 			if (it != jr->reinterpretAsObj().end() && it->second->isStr())
 			{
-				const char* msg = "W0RFXVN0ZXZlIGxpa2VzIGJpZyBidXR0cw";
 				if (auto sep = it->second->reinterpretAsStr().value.find(';'); sep != std::string::npos && it->second->reinterpretAsStr().value.c_str()[0] == '0') // If PS indicates an anti-cheat detection it will look like "0x1;..." so keep the prefix.
 				{
 					it->second->reinterpretAsStr().value.erase(sep + 1);
@@ -499,6 +500,16 @@ static void process_game_http_request(soup::Uri& uri, const char*& body_data, si
 				{
 					it->second->reinterpretAsStr().value = msg;
 				}
+				modified = true;
+			}
+			it = jr->reinterpretAsObj().findIt("DiscordId");
+			if (it != jr->reinterpretAsObj().end() && it->second->isStr())
+			{
+				it->second->reinterpretAsStr().value = msg;
+				modified = true;
+			}
+			if (modified)
+			{
 				body_buf = jr->encode();
 				body_data = body_buf.data();
 				body_size = body_buf.size();
@@ -1821,6 +1832,76 @@ static Str* get_profile_dir_detour(uintptr_t a1)
 	auto str = reinterpret_cast<Str*>(a1 + get_profile_dir_offset);
 	str->setUnownedData(forced_profile_dir.data(), forced_profile_dir.size());
 	return str;
+}
+
+
+static DetourHook settings_decrypt_hook;
+static DetourHook settings_encrypt_hook;
+
+static bool is_unencrypted_settings(const GameByteBuffer* buf)
+{
+	const uint8_t* data = buf->getData();
+	const size_t size = buf->getSize();
+	if (size == 0)
+	{
+		return false;
+	}
+	for (size_t i = 0; i != std::min<size_t>(size, 16); ++i)
+	{
+		if (data[i] < 0x20 && data[i] != '\n' && data[i] != '\r' && data[i] != '\t')
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+template <typename Str>
+static bool settings_decrypt_detour(void* a1, Str* name, GameByteBuffer* in, GameByteBuffer* out)
+{
+	if (name->getSize() != 8 || memcmp(name->getData(), "settings", 8) != 0)
+	{
+		return reinterpret_cast<decltype(&settings_decrypt_detour<Str>)>(settings_decrypt_hook.original)(a1, name, in, out);
+	}
+	const size_t size = in->getSize();
+	if (size < in->getCapacity() && is_unencrypted_settings(in))
+	{
+		in->getData()[size] = 0;
+		in->resize(size + 1);
+		std::swap(*in, *out);
+	}
+	else if (!reinterpret_cast<decltype(&settings_decrypt_detour<Str>)>(settings_decrypt_hook.original)(a1, name, in, out))
+	{
+		return false;
+	}
+	if (game_version < GV(16, 5, 0))
+	{
+		// Fix for "Won't boot if you last booted a recent version" issue
+		// Newer builds save "gameData=/Lotus/Types/Game/LotusProfileData" into settings file
+		// Builds before 16.5.0 don't have this type (their profile data type is /Lotus/Types/Game/LotusGameSpecificProfileData), so when such a build reads settings file it fails to load gameData.
+		constexpr std::string_view line = "gameData=/Lotus/Types/Game/LotusProfileData\n";
+		const std::string_view text(reinterpret_cast<const char*>(out->getData()), out->getSize());
+		for (size_t pos = text.find(line); pos != std::string_view::npos; pos = text.find(line, pos + 1))
+		{
+			if (pos == 0 || text[pos - 1] == '\n')
+			{
+				memmove(out->getData() + pos, out->getData() + pos + line.size(), text.size() - pos - line.size());
+				out->resize(text.size() - line.size());
+				break;
+			}
+		}
+	}
+	return true;
+}
+
+template <typename Str>
+static bool settings_encrypt_detour(void* a1, Str* name, GameByteBuffer* in, GameByteBuffer* out)
+{
+	if (unencrypted_settings && name->getSize() == 8 && memcmp(name->getData(), "settings", 8) == 0)
+	{
+		return false;
+	}
+	return reinterpret_cast<decltype(&settings_encrypt_detour<Str>)>(settings_encrypt_hook.original)(a1, name, in, out);
 }
 
 
@@ -4078,6 +4159,56 @@ static SOUP_FORCEINLINE void create_all_hooks()
 			{
 				conout << get_core_string("sigfailfpd") << std::endl;
 			}
+		}
+	}
+
+	if (auto sig_inst = g_repo.getVersionedPattern(soup::joaat::compileTimeHash("OpenWF/vv/sig/settings_decrypt.json"), game_version); !sig_inst.bytes.empty())
+	{
+		auto settings_decrypt = Module(nullptr).range.scan(sig_inst);
+#if LOGGING
+		conout << "settings_decrypt = " << settings_decrypt.as<void*>() << std::endl;
+#endif
+		Pointer settings_decrypt_vtable_entry;
+		if (settings_decrypt)
+		{
+			const uintptr_t settings_decrypt_addr = settings_decrypt.as<uintptr_t>();
+			settings_decrypt_vtable_entry = Module(nullptr).range.scan(Pattern(reinterpret_cast<const char*>(&settings_decrypt_addr), "xxxxxxxx"));
+		}
+#if LOGGING
+		conout << "settings_decrypt_vtable_entry = " << settings_decrypt_vtable_entry.as<void*>() << std::endl;
+#endif
+		Pointer settings_loader_null_byte_check;
+		size_t je_offset = 0;
+		if (auto sig_inst = g_repo.getVersionedPattern(soup::joaat::compileTimeHash("OpenWF/vv/sig/settings_loader_null_byte_check.json"), game_version); !sig_inst.bytes.empty())
+		{
+			settings_loader_null_byte_check = Module(nullptr).range.scan(sig_inst);
+			je_offset = sig_inst.bytes.size() - 2;
+		}
+#if LOGGING
+		conout << "settings_loader_null_byte_check = " << settings_loader_null_byte_check.as<void*>() << std::endl;
+#endif
+		SOUP_IF_LIKELY (settings_decrypt_vtable_entry && settings_loader_null_byte_check)
+		{
+			auto je = settings_loader_null_byte_check.add(je_offset).as<uint8_t*>();
+			memGuard::setAllowedAccess(je, 6, memGuard::ACC_RWX);
+			memset(je, 0x90, 6);
+
+			settings_decrypt_hook.detour = GAME_STRING_FN(settings_decrypt_detour);
+			settings_decrypt_hook.target = settings_decrypt.as<void*>();
+			settings_decrypt_hook.create();
+			settings_decrypt_hook.enable();
+			// settings_encrypt is always the vtable slot right before settings_decrypt
+			settings_encrypt_hook.detour = GAME_STRING_FN(settings_encrypt_detour);
+			settings_encrypt_hook.target = settings_decrypt_vtable_entry.sub(sizeof(void*)).as<void*&>();
+			settings_encrypt_hook.create();
+			settings_encrypt_hook.enable();
+#if LOGGING
+			conout << "settings_encrypt = " << settings_encrypt_hook.target << std::endl;
+#endif
+		}
+		else
+		{
+			log_optional_scan_failure(false);
 		}
 	}
 #endif
