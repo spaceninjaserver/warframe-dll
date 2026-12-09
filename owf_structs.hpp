@@ -33,7 +33,7 @@ union GameString
 		if (len > sizeof(shrt.data))
 		{
 			lng.ptr = (char*)data;
-			lng.metadata = 0xFF'FFFFFFF'0000000ull | (len & 0xFFFFFFF);
+			lng.metadata = (game_version >= GV(44, 0, 0) ? 0xFF00000000000000ull : 0xFF'FFFFFFF'0000000ull) | (len & 0xFFFFFFF);
 		}
 		else
 		{
@@ -47,7 +47,7 @@ union GameString
 	{
 		if (isLong())
 		{
-			lng.metadata = 0xFF'FFFFFFF'0000000ull | (len & 0xFFFFFFF);
+			lng.metadata = (game_version >= GV(44, 0, 0) ? (lng.metadata & ~0xFFFFFFFull) : 0xFF'FFFFFFF'0000000ull) | (len & 0xFFFFFFF);
 		}
 		else
 		{
