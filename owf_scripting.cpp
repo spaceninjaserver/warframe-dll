@@ -184,19 +184,28 @@ static std::string concat_arguments(lua_State* L)
 	return msg;
 }
 
-struct owfScriptReplyReceiver;
-
-struct owfScriptReplySender
+struct owfScriptReplyBase
 {
 	soup::TransientToken transient_token;
-	soup::WeakRef<owfScriptReplyReceiver> receiver;
+	soup::WeakRef<owfScriptReplyBase> other;
 };
 
-struct owfScriptReplyReceiver
+struct owfScriptReplyReceiver : public owfScriptReplyBase
 {
-	soup::TransientToken transient_token;
-	soup::WeakRef<owfScriptReplySender> sender;
 	soup::Optional<std::string> response;
+
+	bool hasSender() noexcept
+	{
+		return other.isValid();
+	}
+};
+
+struct owfScriptReplySender : public owfScriptReplyBase
+{
+	owfScriptReplyReceiver* getReceiver() noexcept
+	{
+		return static_cast<owfScriptReplyReceiver*>(other.getPointer());
+	}
 };
 
 void owfScript::openLibs(lua_State* L)
@@ -2108,8 +2117,8 @@ owfScript::owfScript()
 			auto pReplyReceiver = OWF_PLUTO_NEWCLASSINST(L, owfScriptReplyReceiver);
 			auto pReplySender = new owfScriptReplySender();
 
-			pReplyReceiver->sender = pReplySender;
-			pReplySender->receiver = pReplyReceiver;
+			pReplyReceiver->other = *pReplySender;
+			pReplySender->other = *pReplyReceiver;
 
 			JsonObject obj;
 			obj.add("channel", std::move(channel));
@@ -2124,7 +2133,7 @@ owfScript::owfScript()
 	lua_pushcfunction(L, [](lua_State* L) -> int
 	{
 		auto& upReplySender = *(soup::UniquePtr<owfScriptReplySender>*)luaL_checkudata(L, 1, "soup::UniquePtr<owfScriptReplySender>");
-		if (auto pReplyReceiver = upReplySender->receiver.getPointer())
+		if (auto pReplyReceiver = upReplySender->getReceiver())
 		{
 			if (pReplyReceiver->response.has_value())
 			{
@@ -2139,7 +2148,7 @@ owfScript::owfScript()
 	lua_pushcfunction(L, [](lua_State* L) -> int
 	{
 		auto& replyReceiver = *(owfScriptReplyReceiver*)luaL_checkudata(L, 1, "owfScriptReplyReceiver");
-		lua_pushboolean(L, replyReceiver.sender.isValid());
+		lua_pushboolean(L, replyReceiver.hasSender());
 		return 1;
 	});
 	OWF_SET_GLOBAL(L, "owf_script_is_reply_pending");
