@@ -3424,7 +3424,7 @@ static SOUP_FORCEINLINE void create_all_hooks()
 		}
 
 		{
-			SIG_INST("48 8B C4 48 89 50 10 53 41 56 48 83 EC 58 48 89 68 18 48 8B D9");
+			SIG_INST("48 8B C4 48 89 50 10 53 41 56 48 83 EC 58 48 89 68 18 48 8B D9"); // U44+
 			auto encstr_discharge = Module(nullptr).range.scan(sig_inst).as<void*>();
 #if LOGGING
 			conout << "encstr_discharge = " << encstr_discharge << std::endl;
@@ -3439,7 +3439,7 @@ static SOUP_FORCEINLINE void create_all_hooks()
 
 		if (!encstr_discharge_hook.target)
 		{
-			SIG_INST("48 8B C4 48 89 50 10 53 55 41 56 48 83 EC 50 48 89 70 18"); // 38.5.3
+			SIG_INST("48 8B C4 48 89 50 10 53 55 41 56 48 83 EC 50 48 89 70 18"); // 38.5.3 - U44
 			auto encstr_discharge = Module(nullptr).range.scan(sig_inst).as<void*>();
 #if LOGGING
 			conout << "encstr_discharge = " << encstr_discharge << std::endl;
