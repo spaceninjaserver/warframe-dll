@@ -3424,7 +3424,22 @@ static SOUP_FORCEINLINE void create_all_hooks()
 		}
 
 		{
-			SIG_INST("48 8B C4 48 89 50 10 53 55 41 56 48 83 EC 50 48 89 70 18"); // 38.5.3
+			SIG_INST("48 8B C4 48 89 50 10 53 41 56 48 83 EC 58 48 89 68 18 48 8B D9"); // U44+
+			auto encstr_discharge = Module(nullptr).range.scan(sig_inst).as<void*>();
+#if LOGGING
+			conout << "encstr_discharge = " << encstr_discharge << std::endl;
+#endif
+			SOUP_IF_LIKELY (encstr_discharge)
+			{
+				encstr_discharge_hook.detour = reinterpret_cast<void*>(&encstr_discharge_detour);
+				encstr_discharge_hook.target = encstr_discharge;
+				encstr_discharge_hook.enable();
+			}
+		}
+
+		if (!encstr_discharge_hook.target)
+		{
+			SIG_INST("48 8B C4 48 89 50 10 53 55 41 56 48 83 EC 50 48 89 70 18"); // 38.5.3 - U44
 			auto encstr_discharge = Module(nullptr).range.scan(sig_inst).as<void*>();
 #if LOGGING
 			conout << "encstr_discharge = " << encstr_discharge << std::endl;
@@ -3532,6 +3547,19 @@ static SOUP_FORCEINLINE void create_all_hooks()
 		ssl_verify_internal_hook.target = ssl_verify_internal;
 		//ssl_verify_internal_hook.create();
 		ssl_verify_internal_hook.enable();
+	}
+
+	{
+		SIG_INST("81 CA 14 40 02 1E 8B C2 25 00 00 00 3E");
+		auto tls_options_or = Module(nullptr).range.scan(sig_inst);
+#if LOGGING
+		conout << "tls_options_or = " << tls_options_or.as<void*>() << std::endl;
+#endif
+		if (tls_options_or)
+		{
+			memGuard::setAllowedAccess(tls_options_or.add(5).as<void*>(), 1, memGuard::ACC_RWX);
+			*tls_options_or.add(5).as<uint8_t*>() = 0x16;
+		}
 	}
 
 	if (!strip_tls)
@@ -3727,8 +3755,17 @@ static SOUP_FORCEINLINE void create_all_hooks()
 #if DISABLE_XP_BASED_LEVEL_CAPPING
 	if (game_version >= GV(35, 5, 0))
 	{
-		SIG_INST("73 43 B2 05");
-		auto xp_based_level_jnb = Module(nullptr).range.scan(sig_inst);
+		Pointer xp_based_level_jnb;
+		if (game_version >= GV(44, 0, 0))
+		{
+			SIG_INST("73 42 B2 05");
+			xp_based_level_jnb = Module(nullptr).range.scan(sig_inst);
+		}
+		else
+		{
+			SIG_INST("73 43 B2 05");
+			xp_based_level_jnb = Module(nullptr).range.scan(sig_inst);
+		}
 #if LOGGING
 		conout << "xp_based_level_jnb = " << xp_based_level_jnb.as<void*>() << std::endl;
 #endif
@@ -4694,7 +4731,12 @@ static SOUP_FORCEINLINE void create_all_hooks()
 	{
 		// "an operator is trying to ride "
 		Pointer operator_mount_fail;
-		if (game_version >= GV(38, 0, 0))
+		if (game_version >= GV(44, 0, 0))
+		{
+			SIG_INST("32 C0 48 8B 5C 24 40 48 8B 6C 24 48 48 8B 74 24 50 48 83 C4 30 5F C3 B2");
+			operator_mount_fail = Module(nullptr).range.scan(sig_inst);
+		}
+		else if (game_version >= GV(38, 0, 0))
 		{
 			SIG_INST("32 C0 48 8B 5C 24 40 48 8B 74 24 48 48 83 C4 30 5F C3 B2 05");
 			operator_mount_fail = Module(nullptr).range.scan(sig_inst);
