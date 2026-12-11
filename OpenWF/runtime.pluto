@@ -4,6 +4,8 @@ local pre_u33 <const> = compareversions(owf_get_build_version(), "2023.04.25.23.
 Vector = vector3
 Vector3 = vector3 -- compatibility
 
+vector3.setsystem("+r+u+f", "+y-p+b")
+
 function ivkr_push_vector(vec)
 	ivkr_push_float(vec.x)
 	ivkr_push_float(vec.y)
