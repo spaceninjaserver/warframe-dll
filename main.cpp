@@ -3318,7 +3318,13 @@ static SOUP_FORCEINLINE void create_all_hooks()
 	{
 		Pointer game_http_request_caller;
 		size_t offset;
-		if (game_version >= GV(19, 12, 0))
+		if (game_version >= GV(45, 0, 0))
+		{
+			SIG_INST("48 8D 53 18 E8 ? ? ? ? 33 C9 E8");
+			game_http_request_caller = Module(nullptr).range.scan(sig_inst);
+			offset = 5;
+		}
+		else if (game_version >= GV(19, 12, 0))
 		{
 			SIG_INST("48 8D 53 18 E8 ? ? ? ? 48 8D 8B");
 			game_http_request_caller = Module(nullptr).range.scan(sig_inst);
