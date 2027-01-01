@@ -4010,7 +4010,17 @@ static SOUP_FORCEINLINE void create_all_hooks()
 #if !MINIMAL_HOOKS
 	if (game_version >= GV(33, 0, 0))
 	{
-		auto lua_FlashMgr_GetConfigBool_hash = Module(nullptr).range.scan(hash_to_pattern(wf_hash("GetConfigBool"), wf_hash("SetConfigBool")));
+		Pointer lua_FlashMgr_GetConfigBool_hash;
+		if (game_version >= GV(45, 0, 0))
+		{
+			// The initial value for wf_fnv_2 changed to 0xAED008B8 in 45.0.0. Limited to this hook as the rest is not verified for this version yet.
+			SIG_INST("47 DF A2 82 00 00 00 00 ? ? ? ? ? ? ? ? C9 29 4A C8 00 00 00 00");
+			lua_FlashMgr_GetConfigBool_hash = Module(nullptr).range.scan(sig_inst);
+		}
+		else
+		{
+			lua_FlashMgr_GetConfigBool_hash = Module(nullptr).range.scan(hash_to_pattern(wf_hash("GetConfigBool"), wf_hash("SetConfigBool")));
+		}
 #if LOGGING
 		conout << "lua_FlashMgr_GetConfigBool_hash = " << lua_FlashMgr_GetConfigBool_hash.as<void*>() << std::endl;
 #endif
